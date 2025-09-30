@@ -1,0 +1,1221 @@
+function EnrollStudentsModal({
+  show,
+  onClose,
+  courseId,
+}: {
+  show: boolean
+  onClose: () => void
+  courseId: number |
+null
+}) {
+  const [activeTab, setActiveTab] = useState<"enroll" | "add">("enroll")
+  const [students, setStudents] = useState<ApiStudent[]>([])
+  const [selectedStudents, setSelectedStudents] = useState<number[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string |
+null>(null)
+  const [enrolling, setEnrolling] = useState(false)
+  const [addingStudent, setAddingStudent] = useState(false)
+  const [newStudentForm, setNewStudentForm] = useState<NewStudentData>({
+    name: "",
+    email: "",
+    phone: "",
+    course_ids: [],
+  })
+  const [activeCourses, setActiveCourses] = useState<CourseVersion[]>([])
+  const [coursesLoading, setCoursesLoading] = useState(false)
+
+  useEffect(() => {
+    if (show) {
+      fetchStudents()
+      fetchActiveCourses()
+    }
+  }, [show])
+
+  const fetchStudents = async () => {
+    try {
+      [cite_start]setLoading(true) [cite: 204]
+      setError(null)
+
+      const accessToken = localStorage.getItem("access_token")
+      if (!accessToken) {
+        throw new Error("Authentication token not found. Please log in.")
+      }
+
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/students`, {
+        method: "GET",
+        headers: {
+          "ngrok-skip-browser-warning": "true",
+          "Content-Type": "application/json",
+          [cite_start]Authorization: `Bearer ${accessToken}`, [cite: 205]
+        },
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json()
+        throw new Error(errorData.detail ||
+`HTTP error! status: ${response.status}`)
+      }
+
+      const data = await response.json()
+      setStudents(Array.isArray(data) ? data : [])
+    } catch (err) {
+      console.error("Error fetching students:", err)
+      setError(err instanceof Error ? err.message : "Failed to fetch students")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const fetchActiveCourses = async () => {
+    try {
+      setCoursesLoading(true)
+      [cite_start]const accessToken = localStorage.getItem("access_token") [cite: 207]
+      if (!accessToken) {
+        throw new Error("Authentication token not found. Please log in.")
+      }
+
+      // First fetch all courses
+      const coursesResponse = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/courses`, {
+        method: "GET",
+        headers: {
+          "ngrok-skip-browser-warning": "true",
+          "Content-Type": "application/json",
+           [cite_start]Authorization: `Bearer ${accessToken}`, [cite: 208]
+        },
+      })
+
+      if (!coursesResponse.ok) {
+        throw new Error("Failed to fetch courses")
+      }
+
+      const coursesData = await coursesResponse.json()
+      const courses = Array.isArray(coursesData) ?
+coursesData : []
+
+      // Then fetch versions for each course and filter active ones
+      const allActiveVersions: CourseVersion[] = []
+
+      for (const course of courses) {
+        try {
+          const versionsResponse = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/courses/${course.id}/versions`, {
+            method: "GET",
+            headers: {
+               [cite_start]"ngrok-skip-browser-warning": "true", [cite: 210]
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${accessToken}`,
+            },
+          })
+
+          if (versionsResponse.ok) {
+            const versionData: { versions: any[] } = await versionsResponse.json()
+             [cite_start]const activeVersions = versionData.versions [cite: 211]
+              .filter((v) => v.is_active)
+              .map((v) => ({
+                ...v,
+                course_id: course.id,
+                course_title: course.title,
+              [cite_start]})) [cite: 212]
+            allActiveVersions.push(...activeVersions)
+          }
+        } catch (versionError) {
+          console.error(`Error fetching versions for course ${course.id}:`, versionError)
+        }
+      }
+
+      setActiveCourses(allActiveVersions)
+    } catch (err) {
+      console.error("Error fetching active courses:", err)
+    } finally {
+      setCoursesLoading(false)
+    [cite_start]} [cite: 213]
+  }
+
+  const handleStudentSelection = (studentId: number) => {
+    setSelectedStudents((prev) =>
+      prev.includes(studentId) ?
+prev.filter((id) => id !== studentId) : [...prev, studentId],
+    )
+  }
+
+  const handleEnrollStudents = async () => {
+    if (!courseId || selectedStudents.length === 0) return
+
+    try {
+      setEnrolling(true)
+      const accessToken = localStorage.getItem("access_token")
+      if (!accessToken) {
+        throw new Error("Authentication token not found. Please log in.")
+      }
+
+      const enrollmentData: EnrollmentRequest = {
+        [cite_start]course_id: courseId, [cite: 215]
+        student_ids: selectedStudents,
+      }
+
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/enrollments`, {
+        method: "POST",
+        headers: {
+          "ngrok-skip-browser-warning": "true",
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify(enrollmentData),
+       [cite_start]}) [cite: 216]
+
+      if (!response.ok) {
+        const errorData = await response.json()
+        throw new Error(errorData.detail ||
+`HTTP error! status: ${response.status}`)
+      }
+
+      showToast("Students enrolled successfully!")
+
+      setSelectedStudents([])
+      onClose()
+    } catch (err) {
+      console.error("Error enrolling students:", err)
+      setError(err instanceof Error ? err.message : "Failed to enroll students")
+    } finally {
+      setEnrolling(false)
+    }
+  }
+
+  const handleCourseSelection = (courseId: number) => {
+    setNewStudentForm((prev) => ({
+      ...prev,
+       [cite_start]course_ids: prev.course_ids.includes(courseId) [cite: 218]
+        ? prev.course_ids.filter((id) => id !== courseId)
+        : [...prev.course_ids, courseId],
+    }))
+  }
+
+  const handleAddStudent = async (e: React.FormEvent) => {
+    e.preventDefault()
+
+    if (!newStudentForm.name.trim() || !newStudentForm.email.trim() || !newStudentForm.phone.trim()) {
+      setError("Name, email, and phone are required")
+      return
+    }
+
+    try {
+      setAddingStudent(true)
+      setError(null)
+
+       [cite_start]const accessToken = localStorage.getItem("access_token") [cite: 219]
+      if (!accessToken) {
+        [cite_start]throw new Error("Authentication token not found. Please log in.") [cite: 220]
+      }
+
+      const studentData = {
+        name: newStudentForm.name.trim(),
+        email: newStudentForm.email.trim(),
+        phone: newStudentForm.phone.trim(),
+        course_ids: newStudentForm.course_ids,
+      }
+
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/students`, {
+        method: "POST",
+        headers: {
+          "ngrok-skip-browser-warning": "true",
+           [cite_start]"Content-Type": "application/json", [cite: 221]
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify(studentData),
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json()
+        throw new Error(errorData.detail || `HTTP error! status: ${response.status}`)
+      }
+
+      const responseData = await response.json()
+       [cite_start][cite: 222]
+      showToast(`Student "${newStudentForm.name}" has been successfully enrolled!`)
+
+      setNewStudentForm({ name: "", email: "", phone: "", course_ids: [] })
+
+      fetchStudents()
+
+      setActiveTab("enroll")
+    } catch (err) {
+      console.error("Error adding student:", err)
+      setError(err instanceof Error ?
+err.message : "Failed to add student")
+    } finally {
+      setAddingStudent(false)
+    }
+  }
+
+  const showToast = (message: string) => {
+    const toast = document.createElement("div")
+    toast.className =
+      "fixed top-4 right-4 z-50 bg-green-500/90 backdrop-blur-lg text-white px-6 py-4 rounded-xl border border-green-400/50 shadow-lg"
+    toast.innerHTML = `
+      <div class="flex items-center space-x-3">
+        <div class="w-6 h-6 bg-green-400 rounded-full flex items-center justify-center">
+           [cite_start]<svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"> [cite: 224]
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
+          </svg>
+        </div>
+        <span class="font-medium">${message}</span>
+      </div>
+    `
+    document.body.appendChild(toast)
+
+    setTimeout(() => {
+      document.body.removeChild(toast)
+    }, 3000)
+  }
+
+  if (!show) return null
+
+  return (
+     [cite_start]<motion.div [cite: 225]
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+      
+    >
+      <motion.div
+        initial={{ scale: 0.9, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        exit={{ scale: 0.9, opacity: 0 }}
+         [cite_start]onClick={(e) => e.stopPropagation()} [cite: 226]
+        className="bg-white/10 backdrop-blur-lg rounded-xl border border-white/20 w-full max-w-2xl max-h-[80vh] overflow-hidden flex flex-col"
+      >
+        <div className="p-6 border-b border-white/20">
+          <div className="flex items-center justify-between">
+            <h2 className="text-2xl font-bold text-white">Manage Students</h2>
+            <button
+              onClick={onClose}
+               [cite_start]className="text-blue-200 hover:text-white transition-colors duration-300 p-2 hover:bg-white/10 rounded-lg" [cite: 227]
+            >
+              <X className="w-6 h-6" />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex border-b border-white/20 bg-white/5">
+          <button
+             [cite_start]onClick={() => setActiveTab("enroll")} [cite: 228]
+            className={`flex-1 py-4 px-6 font-medium transition-all duration-300 ${
+              activeTab === "enroll"
+                ?
+"text-blue-400 border-b-2 border-blue-400 bg-white/10"
+                : "text-blue-200 hover:text-white hover:bg-white/5"
+            }`}
+          >
+            Add Enrollment
+          </button>
+          <button
+            onClick={() => setActiveTab("add")}
+             [cite_start]className={`flex-1 py-4 px-6 font-medium transition-all duration-300 ${ [cite: 230]
+              activeTab === "add"
+                ?
+"text-blue-400 border-b-2 border-blue-400 bg-white/10"
+                : "text-blue-200 hover:text-white hover:bg-white/5"
+            }`}
+          >
+            Add Students
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-6">
+          <AnimatePresence mode="wait">
+             [cite_start]{activeTab === "enroll" ? [cite: 232]
+ [cite_start]( [cite: 233]
+              <motion.div
+                key="enroll"
+                initial={{ opacity: 0, x: -20 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 20 }}
+                 [cite_start]className="space-y-4" [cite: 234]
+              >
+                <h3 className="text-lg font-semibold text-white mb-4">Select Students to Enroll</h3>
+
+                {loading ? (
+                  <div className="flex items-center justify-center py-8">
+                     [cite_start]<div className="w-6 h-6 border-4 border-blue-400 border-t-transparent rounded-full animate-spin mr-3" /> [cite: 235]
+                    <span className="text-white">Loading students...</span>
+                  </div>
+                ) : error ? (
+                  <div className="text-center py-8">
+                     [cite_start]<AlertCircle className="w-12 h-12 text-red-400 mx-auto mb-4" /> [cite: 236]
+                    <p className="text-red-200 mb-4">{error}</p>
+                    <button
+                      onClick={fetchStudents}
+                       [cite_start]className="px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-all duration-300" [cite: 237]
+                    >
+                      Try Again
+                    </button>
+                  </div>
+                 [cite_start]) : students.length === 0 ? [cite: 238]
+ [cite_start]( [cite: 239]
+                  <div className="text-center py-8">
+                    <Users className="w-12 h-12 text-blue-400 mx-auto mb-4 opacity-50" />
+                    <p className="text-blue-200">No students available</p>
+                  </div>
+               [cite_start]) : ( [cite: 240]
+                  <div className="space-y-3 max-h-64 overflow-y-auto">
+                    {students.map((student) => (
+                      <div
+                        key={student.id}
+                         [cite_start]className="flex items-center p-3 bg-white/5 rounded-lg border border-white/10 hover:bg-white/10 transition-all duration-300" [cite: 241]
+                      >
+                        <input
+                           [cite_start]type="checkbox" [cite: 242]
+                          id={`student-${student.id}`}
+                          checked={selectedStudents.includes(student.id)}
+                          onChange={() => handleStudentSelection(student.id)}
+                           [cite_start]className="w-4 h-4 text-blue-600 bg-white/10 border-white/30 rounded focus:ring-blue-500 focus:ring-2" [cite: 243]
+                        />
+                        <label htmlFor={`student-${student.id}`} className="ml-3 flex-1 cursor-pointer">
+                          <div className="flex items-center">
+                             [cite_start]<div className="w-8 h-8 bg-gradient-to-r from-blue-500 to-cyan-500 rounded-full flex items-center justify-center text-white font-semibold text-sm mr-3"> [cite: 244]
+                              {student.name.charAt(0).toUpperCase()}
+                            </div>
+                             [cite_start]<div> [cite: 245]
+                              <div className="text-white font-medium">{student.name}</div>
+                              <div className="text-blue-200 text-sm">{student.email}</div>
+                           [cite_start]</div> [cite: 246]
+                          </div>
+                        </label>
+                      </div>
+                   [cite_start]))} [cite: 247]
+                  </div>
+                )}
+
+                {selectedStudents.length > 0 && (
+                  <div className="mt-6 p-4 bg-blue-500/10 rounded-lg border border-blue-500/20">
+                     [cite_start]<p className="text-blue-200 text-sm mb-2"> [cite: 248]
+                      {selectedStudents.length} student{selectedStudents.length > 1 ?
+"s" : ""} selected
+                    </p>
+                    <motion.button
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.98 }}
+                       [cite_start]onClick={handleEnrollStudents} [cite: 250]
+                      disabled={enrolling}
+                      className="w-full p-3 bg-gradient-to-r from-blue-500 to-cyan-500 text-white rounded-xl hover:from-blue-600 hover:to-cyan-600 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                       [cite_start]{enrolling ? [cite: 251]
+ [cite_start]( [cite: 252]
+                        <div className="flex items-center justify-center">
+                          <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
+                          Enrolling...
+                       [cite_start]</div> [cite: 253]
+                      ) : (
+                        `Enroll ${selectedStudents.length} Student${selectedStudents.length > 1 ? "s" : ""}`
+                      )}
+                     [cite_start]</motion.button> [cite: 254]
+                  </div>
+                )}
+              </motion.div>
+            ) : (
+              <motion.div
+                 [cite_start]key="add" [cite: 255]
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -20 }}
+                className="space-y-4"
+              >
+                 [cite_start]<h3 className="text-lg font-semibold text-white mb-4">Add New Student</h3> [cite: 256]
+
+                <form onSubmit={handleAddStudent} className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium text-blue-200 mb-2">Student Name *</label>
+                     [cite_start]<input [cite: 257]
+                      type="text"
+                      value={newStudentForm.name}
+                      onChange={(e) => setNewStudentForm((prev) => ({ ...prev, name: e.target.value }))}
+                      placeholder="Enter student name"
+                       [cite_start]required [cite: 258]
+                      className="w-full p-3 bg-white/10 border border-white/30 rounded-xl text-white placeholder-blue-200 focus:outline-none focus:border-blue-400 transition-all duration-300"
+                    />
+                  </div>
+
+                   [cite_start]<div> [cite: 259]
+                    <label className="block text-sm font-medium text-blue-200 mb-2">Email Address *</label>
+                    <input
+                      type="email"
+                       [cite_start]value={newStudentForm.email} [cite: 260]
+                      onChange={(e) => setNewStudentForm((prev) => ({ ...prev, email: e.target.value }))}
+                      placeholder="Enter email address"
+                      required
+                      [cite_start]className="w-full p-3 bg-white/10 border border-white/30 rounded-xl text-white placeholder-blue-200 focus:outline-none focus:border-blue-400 transition-all duration-300" [cite: 261]
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-blue-200 mb-2">Phone Number *</label>
+                       [cite_start]<input [cite: 262]
+                      type="tel"
+                      value={newStudentForm.phone}
+                      onChange={(e) => setNewStudentForm((prev) => ({ ...prev, phone: e.target.value }))}
+                       [cite_start]placeholder="Enter phone number" [cite: 263]
+                      required
+                      className="w-full p-3 bg-white/10 border border-white/30 rounded-xl text-white placeholder-blue-200 focus:outline-none focus:border-blue-400 transition-all duration-300"
+                    />
+                   [cite_start]</div> [cite: 264]
+
+                  <div>
+                    <label className="block text-sm font-medium text-blue-200 mb-2">Select Courses (Optional)</label>
+                    {coursesLoading ?
+(
+                      <div className="flex items-center justify-center py-4">
+                        <div className="w-4 h-4 border-2 border-blue-400 border-t-transparent rounded-full animate-spin mr-2" />
+                        <span className="text-blue-200 text-sm">Loading courses...</span>
+                       [cite_start]</div> [cite: 266]
+                    ) : activeCourses.length === 0 ?
+(
+                      <div className="text-center py-4">
+                        <BookOpen className="w-8 h-8 text-blue-400 mx-auto mb-2 opacity-50" />
+                        <p className="text-blue-200 text-sm">No active courses available</p>
+                     [cite_start]</div> [cite: 268]
+                    ) : (
+                      <div className="space-y-2 max-h-32 overflow-y-auto">
+                        {activeCourses.map((course) => (
+                           [cite_start]<div [cite: 269]
+                            key={course.course_id}
+                            className="flex items-center p-2 bg-white/5 rounded-lg border border-white/10 hover:bg-white/10 transition-all duration-300"
+                          >
+                             [cite_start]<input [cite: 270]
+                              type="checkbox"
+                              id={`course-${course.course_id}`}
+                               [cite_start]checked={newStudentForm.course_ids.includes(course.course_id)} [cite: 271]
+                              onChange={() => handleCourseSelection(course.course_id)}
+                              className="w-4 h-4 text-blue-600 bg-white/10 border-white/30 rounded focus:ring-blue-500 focus:ring-2"
+                             [cite_start]/> [cite: 272]
+                            <label htmlFor={`course-${course.course_id}`} className="ml-3 flex-1 cursor-pointer">
+                              <div className="text-white font-medium text-sm">{course.course_title}</div>
+                               [cite_start]<div className="text-blue-200 text-xs">Version {course.version}</div> [cite: 273]
+                            </label>
+                          </div>
+                        ))}
+                       [cite_start]</div> [cite: 274]
+                    )}
+                  </div>
+
+                  {error && (
+                    <div className="p-3 bg-red-500/20 border border-red-500/50 rounded-xl text-red-200 text-sm flex items-center">
+                       [cite_start]<AlertCircle className="w-4 h-4 mr-2 flex-shrink-0" /> [cite: 275]
+                      {error}
+                    </div>
+                  )}
+
+                   [cite_start]<motion.button [cite: 276]
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    type="submit"
+                    disabled={addingStudent}
+                     [cite_start]className="w-full p-3 bg-gradient-to-r from-green-500 to-emerald-500 text-white rounded-xl hover:from-green-600 hover:to-emerald-600 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed" [cite: 277]
+                  >
+                    {addingStudent ?
+(
+                      <div className="flex items-center justify-center">
+                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
+                        Adding Student...
+                       [cite_start]</div> [cite: 279]
+                    ) : (
+                      "Add Student"
+                    )}
+                  </motion.button>
+               [cite_start]</form> [cite: 280]
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </motion.div>
+    </motion.div>
+  )
+}
+
+function EditCourseModal({
+  show,
+  onClose,
+  courseId,
+  onSuccessfulUpdate,
+}: {
+  show: boolean
+  [cite_start]onClose: () => void [cite: 326]
+  courseId: number | null
+  onSuccessfulUpdate: () => void 
+}) {
+  const [courseDetail, setCourseDetail] = useState<CourseDetail |
+null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string |
+null>(null)
+  
+  // State for the new "Save Changes" button
+  const [isSaving, setIsSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string |
+null>(null)
+
+  // State for the existing "Publish New Version" button
+  const [isPublishing, setIsPublishing] = useState(false)
+  const [publishError, setPublishError] = useState<string |
+null>(null)
+
+  useEffect(() => {
+    if (show && courseId) {
+      fetchCourseDetails()
+    }
+  }, [show, courseId])
+
+  const fetchCourseDetails = async () => {
+    // This function remains the same...
+    try {
+      setLoading(true)
+      setError(null)
+      const accessToken = localStorage.getItem("access_token")
+      if (!accessToken) throw new Error("Authentication token not found.")
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/courses/${courseId}/details`, {
+         [cite_start]headers: { [cite: 331]
+          "ngrok-skip-browser-warning": "true",
+          Authorization: `Bearer ${accessToken}`,
+        },
+      })
+      if (!response.ok) {
+        const errorData = await response.json()
+        throw new Error(errorData.detail || "Failed to fetch course details")
+      }
+      const data = await response.json()
+      setCourseDetail(data)
+     [cite_start]} catch (err) { [cite: 332]
+      setError(err instanceof Error ? err.message : "An unknown error occurred")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // NEW: Handler function for the "Save Changes" button
+  const handleSaveChanges = async () => {
+    if (!courseDetail ||
+!courseId) return
+
+    setIsSaving(true)
+    setSaveError(null)
+    setPublishError(null) // Clear other potential errors
+
+    try {
+      const accessToken = localStorage.getItem("access_token")
+      if (!accessToken) {
+        throw new Error("Authentication token not found. Please log in.")
+      }
+
+      // Construct the payload with course data
+      const saveData = {
+        title: courseDetail.title,
+        [cite_start]description: courseDetail.description, [cite: 334]
+        modules: courseDetail.modules.map((module) => ({
+          title: module.title,
+          tasks: module.tasks.map((task) => ({
+            title: task.title,
+            content: task.content || "",
+            task_type: task.task_type,
+            reward_points: task.reward_points || 0,
+             [cite_start]penalty_points: task.penalty_points || 0, [cite: 335]
+            timetocomplete: task.timetocomplete || 0,
+            video_links: task.video_links || [],
+          })),
+        })),
+      }
+
+      // Call the new endpoint to edit the course
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/courses/${courseId}/edit`, {
+        [cite_start]method: "PUT", // CHANGED: From "POST" to "PUT" [cite: 336]
+        headers: {
+          "ngrok-skip-browser-warning": "true",
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify(saveData),
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json()
+        throw new Error(errorData.detail ||
+`HTTP error! status: ${response.status}`)
+      }
+
+      alert(`Course "${courseDetail.title}" saved successfully!`)
+      onSuccessfulUpdate()
+      onClose()
+     
+    } catch (err) {
+      console.error("Error saving course changes:", err)
+      setSaveError(err instanceof Error ? err.message : "Failed to save changes")
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const handlePublishNewVersion = async () => {
+    [cite_start]// This function remains the same... [cite: 338]
+    if (!courseDetail || !courseId) return
+    setIsPublishing(true)
+    setPublishError(null)
+    setSaveError(null) // Clear other potential errors
+    try {
+      const accessToken = localStorage.getItem("access_token")
+      if (!accessToken) throw new Error("Authentication token not found.")
+      const publishData = {
+        title: courseDetail.title,
+        description: courseDetail.description,
+        modules: courseDetail.modules.map((module) => ({
+           [cite_start]title: module.title, [cite: 339]
+          tasks: module.tasks.map((task) => ({
+            title: task.title,
+            content: task.content ||
+"",
+            task_type: task.task_type,
+            reward_points: task.reward_points ||
+0,
+            penalty_points: task.penalty_points ||
+0,
+            timetocomplete: task.timetocomplete ||
+0,
+            video_links: task.video_links ||
+[],
+          })),
+        })),
+      }
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/courses/${courseId}/publish-new-version`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "ngrok-skip-browser-warning": "true",
+          Authorization: `Bearer ${accessToken}`,
+        },
+         [cite_start]body: JSON.stringify(publishData), [cite: 345]
+      })
+      if (!response.ok) {
+        const errorData = await response.json()
+        throw new Error(errorData.detail || "Failed to publish new version")
+      }
+      alert(`New version of "${courseDetail.title}" published successfully!`)
+       onSuccessfulUpdate()
+      onClose()
+    
+    } catch (err) {
+      [cite_start]setPublishError(err instanceof Error ? err.message : "An unknown error occurred") [cite: 346]
+    } finally {
+      setIsPublishing(false)
+    }
+  }
+
+  // All the update/add/remove functions (updateCourseField, etc.) remain the same...
+  const updateCourseField = (field: keyof CourseDetail, value: any) => {
+    setCourseDetail((prev) => (prev ?
+{ ...prev, [field]: value } : null))
+  }
+  const updateModule = (moduleIndex: number, field: keyof ModuleDetail, value: any) => {
+    setCourseDetail((prev) => {
+      if (!prev) return null
+      const updatedModules = [...prev.modules]
+      updatedModules[moduleIndex] = { ...updatedModules[moduleIndex], [field]: value }
+      return { ...prev, modules: updatedModules }
+    })
+  }
+  const updateTask = (moduleIndex: number, taskIndex: number, field: keyof TaskDetail, value: any) => {
+    setCourseDetail((prev) => {
+       [cite_start]if (!prev) return null [cite: 348]
+      const updatedModules = [...prev.modules]
+      const updatedTasks = [...updatedModules[moduleIndex].tasks]
+      updatedTasks[taskIndex] = { ...updatedTasks[taskIndex], [field]: value }
+      updatedModules[moduleIndex] = { ...updatedModules[moduleIndex], tasks: updatedTasks }
+      return { ...prev, modules: updatedModules }
+    })
+  }
+  const addModule = () => {
+    setCourseDetail((prev) => {
+      if (!prev) return null
+      const newModule: ModuleDetail = {
+         [cite_start]id: Date.now(), [cite: 349]
+        title: "",
+        order: prev.modules.length + 1,
+        tasks: [{ id: Date.now() + 1, title: "", task_type: "mandatory", order: 1 }],
+      }
+      return { ...prev, modules: [...prev.modules, newModule] }
+    })
+  }
+  const removeModule = (moduleIndex: number) => {
+    setCourseDetail((prev) => {
+      if (!prev ||
+prev.modules.length <= 1) return prev
+      const updatedModules = prev.modules.filter((_, index) => index !== moduleIndex)
+      return { ...prev, modules: updatedModules }
+    })
+  }
+  const addTask = (moduleIndex: number) => {
+    setCourseDetail((prev) => {
+      if (!prev) return null
+      const updatedModules = [...prev.modules]
+      const newTask: TaskDetail = {
+        id: Date.now(),
+        title: "",
+         [cite_start]task_type: "mandatory", [cite: 351]
+        order: updatedModules[moduleIndex].tasks.length + 1,
+      }
+      updatedModules[moduleIndex].tasks.push(newTask)
+      return { ...prev, modules: updatedModules }
+    })
+  }
+  const removeTask = (moduleIndex: number, taskIndex: number) => {
+    setCourseDetail((prev) => {
+      if (!prev || prev.modules[moduleIndex].tasks.length <= 1) return prev
+      const updatedModules = [...prev.modules]
+      updatedModules[moduleIndex].tasks = updatedModules[moduleIndex].tasks.filter((_, index) => index !== taskIndex)
+       [cite_start]return { ...prev, modules: updatedModules } [cite: 352]
+    })
+  }
+
+
+  // The JSX part of the component...
+  if (!show) return null
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+    >
+      <motion.div
+        initial={{ scale: 0.9, opacity: 0 }}
+         [cite_start]animate={{ scale: 1, opacity: 1 }} [cite: 353]
+        exit={{ scale: 0.9, opacity: 0 }}
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white/10 backdrop-blur-lg rounded-xl border border-white/20 w-full max-w-6xl max-h-[90vh] overflow-hidden flex flex-col"
+      >
+        <div className="p-6 border-b border-white/20">
+          <div className="flex items-center justify-between">
+            <h2 className="text-2xl font-bold text-white">Edit Course {courseDetail ?
+`- ${courseDetail.title}` : ""}</h2>
+            <button onClick={onClose} className="text-blue-200 hover:text-white p-2 rounded-lg"><X className="w-6 h-6" /></button>
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto p-6">
+          {loading ?
+(
+            <div className="flex justify-center items-center py-12"><div className="w-8 h-8 border-4 border-blue-400 border-t-transparent rounded-full animate-spin" /></div>
+          ) : error ?
+(
+            <div className="text-center py-12 text-red-300">{error}</div>
+          ) : courseDetail ?
+(
+            <div className="space-y-6">
+              {/* Course Info and Module/Task forms remain the same... */}
+              <div className="space-y-4">
+                <h3 className="text-lg font-semibold text-white">Course Information</h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                   [cite_start]<div> [cite: 358]
+                    <label className="block text-sm font-medium text-blue-200 mb-2">Course Title *</label>
+                    <input type="text" value={courseDetail.title} onChange={(e) => updateCourseField("title", e.target.value)} className="w-full p-3 bg-white/10 border border-white/30 rounded-xl text-white" />
+                  </div>
+                 [cite_start]<div> [cite: 359]
+                    <label className="block text-sm font-medium text-blue-200 mb-2">Current Version</label>
+                    <input type="text" value={`v${courseDetail.version}`} disabled className="w-full p-3 bg-white/5 border-white/20 rounded-xl text-white/50" />
+                  </div>
+                </div>
+                 [cite_start]<div> [cite: 360]
+                  <label className="block text-sm font-medium text-blue-200 mb-2">Description *</label>
+                  <textarea value={courseDetail.description} onChange={(e) => updateCourseField("description", e.target.value)} rows={3} className="w-full p-3 bg-white/10 border border-white/30 rounded-xl resize-none text-white" />
+                </div>
+              </div>
+
+               [cite_start]<div className="space-y-4"> [cite: 361]
+                <div className="flex justify-between items-center">
+                  <h3 className="text-lg font-semibold text-white">Modules & Tasks</h3>
+                  <button onClick={addModule} className="flex items-center px-3 py-2 bg-blue-500/20 text-blue-300 rounded-lg"><Plus className="w-4 h-4 mr-1" />Add Module</button>
+               [cite_start]</div> [cite: 362]
+                {courseDetail.modules.map((module, moduleIndex) => (
+                  <div key={module.id} className="bg-white/5 rounded-xl p-4 border border-white/10">
+                    <div className="flex justify-between items-center mb-4">
+                      <h4 className="font-medium text-white">Module {moduleIndex + 1}</h4>
+                       [cite_start]{courseDetail.modules.length > 1 && <button onClick={() => removeModule(moduleIndex)} className="text-red-400"><X className="w-4 h-4" /></button>} [cite: 363]
+                    </div>
+                    <div className="space-y-4">
+                      [cite_start]<input type="text" value={module.title} onChange={(e) => updateModule(moduleIndex, "title", e.target.value)} placeholder="Module title" className="w-full p-3 bg-white/10 border-white/30 rounded-lg text-white" /> [cite: 364]
+                      <div className="space-y-3">
+                        <div className="flex justify-between items-center">
+                          <span className="text-sm text-blue-200">Tasks</span>
+                           [cite_start]<button onClick={() => addTask(moduleIndex)} className="text-xs text-blue-300">+ Add Task</button> [cite: 365]
+                        </div>
+                        {module.tasks.map((task, taskIndex) => (
+                          [cite_start]<div key={task.id} className="bg-white/5 rounded-lg p-3 border border-white/10"> [cite: 366]
+                            <div className="flex justify-between items-center mb-2">
+                              <span className="text-xs text-blue-300">Task {taskIndex + 1}</span>
+                               [cite_start]{module.tasks.length > 1 && <button onClick={() => removeTask(moduleIndex, taskIndex)} className="text-red-400"><X className="w-3 h-3" /></button>} [cite: 367]
+                            </div>
+                            <div className="space-y-4">
+                              <div>
+                                 [cite_start]<label className="block text-xs font-medium text-blue-200 mb-1">Task Title *</label> [cite: 368]
+                                <input type="text" value={task.title} onChange={(e) => updateTask(moduleIndex, taskIndex, "title", e.target.value)} placeholder="Enter task title" className="w-full p-2 bg-white/10 border-white/30 rounded-lg text-sm text-white" />
+                             [cite_start]</div> [cite: 369]
+                              <div>
+                                <label className="block text-xs font-medium text-blue-200 mb-1">Content / Description</label>
+                               [cite_start]<textarea value={task.content || [cite: 370]
+""} onChange={(e) => updateTask(moduleIndex, taskIndex, "content", e.target.value)} placeholder="Enter task content" rows={2} className="w-full p-2 bg-white/10 border-white/30 rounded-lg text-sm resize-none text-white" />
+                              </div>
+                              <div className="grid md:grid-cols-2 gap-3">
+                                 [cite_start]<div> [cite: 372]
+                                  <label className="block text-xs font-medium text-blue-200 mb-1">Reward Points</label>
+                                  <input type="number" value={task.reward_points ||
+""} onChange={(e) => updateTask(moduleIndex, taskIndex, "reward_points", parseInt(e.target.value) || 0)} placeholder="e.g., 10" min="0" className="w-full p-2 bg-white/10 border-white/30 rounded-lg text-sm text-white " />
+                                </div>
+                                <div>
+                                   [cite_start]<label className="block text-xs font-medium text-blue-200 mb-1">Penalty Points</label> [cite: 374]
+                                  <input type="number" value={task.penalty_points ||
+""} onChange={(e) => updateTask(moduleIndex, taskIndex, "penalty_points", parseInt(e.target.value) || 0)} placeholder="e.g., 5" min="0" className="w-full p-2 bg-white/10 border-white/30 rounded-lg text-sm text-white" />
+                                </div>
+                              </div>
+                             [cite_start]<div className="grid md:grid-cols-2 gap-3"> [cite: 376]
+                                <div>
+                                  <label className="block text-xs font-medium text-blue-200 mb-1">Task Type</label>
+                                 [cite_start]<select value={task.task_type} onChange={(e) => updateTask(moduleIndex, taskIndex, "task_type", e.target.value)} className="w-full p-2 bg-white/10 border-white/30 rounded-lg text-sm text-white"> [cite: 377]
+                                    <option value="mandatory" className="bg-slate-800">Mandatory</option>
+                                       [cite_start]<option value="bonus" className="bg-slate-800">Bonus Task</option> [cite: 378]
+                                  </select>
+                                </div>
+                                 [cite_start]<div> [cite: 379]
+                                  <label className="block text-xs font-medium text-blue-200 mb-1">Time to Complete (Days)</label>
+                                  <input type="number" value={task.timetocomplete ||
+""} onChange={(e) => updateTask(moduleIndex, taskIndex, "timetocomplete", parseInt(e.target.value) || 0)} placeholder="e.g., 7" min="0" className="w-full p-2 bg-white/10 border-white/30 rounded-lg text-sm text-white" />
+                                </div>
+                              </div>
+                             [cite_start]<div> [cite: 381]
+                                <label className="block text-xs font-medium text-blue-200 mb-1">Video Links (comma-separated)</label>
+                                <input type="text" value={task.video_links?.join(", ") ||
+""} onChange={(e) => updateTask(moduleIndex, taskIndex, "video_links", e.target.value.split(",").map(link => link.trim()).filter(link => link))} placeholder="https://..." className="w-full p-2 bg-white/10 border-white/30 rounded-lg text-sm text-white " />
+                              </div>
+                            </div>
+                           [cite_start]</div> [cite: 383]
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+               [cite_start]))} [cite: 384]
+              </div>
+
+              {/* NEW: Error display for save action */}
+              {(saveError || publishError) && (
+                <motion.div
+                  initial={{ opacity: 0, y: -10 }}
+                   [cite_start]animate={{ opacity: 1, y: 0 }} [cite: 385]
+                  className="p-3 bg-red-500/20 border border-red-500/50 rounded-xl text-red-200 text-sm flex items-center"
+                >
+                  <AlertCircle className="w-4 h-4 mr-2 flex-shrink-0" />
+                   [cite_start]{saveError || publishError} [cite: 386]
+                </motion.div>
+              )}
+
+              {/* UPDATED: Buttons in the footer */}
+              <div className="flex space-x-3 pt-4 border-t border-white/20">
+                <motion.button
+                   [cite_start]whileHover={{ scale: 1.02 }} [cite: 387]
+                  whileTap={{ scale: 0.98 }}
+                  type="button"
+                  onClick={onClose}
+                  className="p-3 bg-white/10 text-white rounded-xl hover:bg-white/20 transition-all duration-300"
+                 > [cite_start][cite: 388]
+                  Cancel
+                </motion.button>
+                
+                {/* NEW: Save Changes Button */}
+                <motion.button
+                   [cite_start]whileHover={{ scale: 1.02 }} [cite: 389]
+                  whileTap={{ scale: 0.98 }}
+                  type="button"
+                  onClick={handleSaveChanges}
+                  disabled={isSaving ||
+isPublishing}
+                  className="flex-1 p-3 bg-gradient-to-r from-blue-500 to-cyan-500 text-white rounded-xl hover:from-blue-600 hover:to-cyan-600 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isSaving ?
+(
+                    <div className="flex items-center justify-center">
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
+                      Saving...
+                    </div>
+                     [cite_start]) : ( [cite: 392]
+                    <div className="flex items-center justify-center">
+                      <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg>
+                       [cite_start]Save Changes [cite: 393]
+                    </div>
+                  )}
+                </motion.button>
+
+                {/* Existing Publish Button */}
+                 [cite_start]<motion.button [cite: 394]
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  type="button"
+                  onClick={handlePublishNewVersion}
+                   [cite_start]disabled={isPublishing || isSaving} [cite: 395]
+                  className="flex-1 p-3 bg-gradient-to-r from-green-500 to-emerald-500 text-white rounded-xl hover:from-green-600 hover:to-emerald-600 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isPublishing ?
+(
+                    <div className="flex items-center justify-center">
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
+                      Publishing...
+                    </div>
+                     [cite_start]) : ( [cite: 397]
+                    <div className="flex items-center justify-center">
+                      <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
+                       [cite_start]Publish New Version [cite: 398]
+                    </div>
+                  )}
+                </motion.button>
+              </div>
+            </div>
+          ) : null}
+         [cite_start]</div> [cite: 399]
+      </motion.div>
+    </motion.div>
+  )
+}
+
+function ViewCourseModal({
+  show,
+   [cite_start]onClose, [cite: 281]
+  courseId,
+}: {
+  show: boolean
+  onClose: () => void
+  courseId: number |
+null
+}) {
+  const [courseDetail, setCourseDetail] = useState<CourseDetail | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string |
+null>(null)
+
+  useEffect(() => {
+    if (show && courseId) {
+      fetchCourseDetails()
+    }
+  }, [show, courseId])
+
+  const fetchCourseDetails = async () => {
+    try {
+      setLoading(true)
+      setError(null)
+
+      const accessToken = localStorage.getItem("access_token")
+      if (!accessToken) {
+        throw new Error("Authentication token not found. Please log in.")
+      }
+
+      [cite_start]const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/courses/${courseId}/details`, { [cite: 284]
+        method: "GET",
+        headers: {
+          "ngrok-skip-browser-warning": "true",
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json()
+        [cite_start]throw new Error(errorData.detail || `HTTP error! status: ${response.status}`) [cite: 285]
+      }
+
+      const data = await response.json()
+      setCourseDetail(data)
+    } catch (err) {
+      console.error("Error fetching course details:", err)
+      setError(err instanceof Error ?
+err.message : "Failed to fetch course details")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (!show) return null
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+      onClick={onClose}
+    >
+      <motion.div
+         [cite_start]initial={{ scale: 0.9, opacity: 0 }} [cite: 287]
+        animate={{ scale: 1, opacity: 1 }}
+        exit={{ scale: 0.9, opacity: 0 }}
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white/10 backdrop-blur-lg rounded-xl border border-white/20 w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col"
+      >
+        <div className="p-6 border-b border-white/20">
+          <div className="flex items-center justify-between">
+             [cite_start]<h2 className="text-2xl font-bold text-white">Course Details</h2> [cite: 288]
+            <button
+              onClick={onClose}
+              className="text-blue-200 hover:text-white transition-colors duration-300 p-2 hover:bg-white/10 rounded-lg"
+            >
+              <X className="w-6 h-6" />
+            </button>
+           [cite_start]</div> [cite: 289]
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-6">
+          {loading ?
+(
+            <div className="flex items-center justify-center py-12">
+              <div className="w-8 h-8 border-4 border-blue-400 border-t-transparent rounded-full animate-spin mr-3" />
+              <span className="text-white text-lg">Loading course details...</span>
+            </div>
+          ) : error ?
+(
+            <div className="text-center py-12">
+              <AlertCircle className="w-12 h-12 text-red-400 mx-auto mb-4" />
+              <h3 className="text-xl font-semibold text-white mb-2">Error Loading Course</h3>
+              <p className="text-red-200 mb-4">{error}</p>
+              <motion.button
+                 [cite_start]whileHover={{ scale: 1.05 }} [cite: 292]
+                whileTap={{ scale: 0.95 }}
+                onClick={fetchCourseDetails}
+                className="px-6 py-3 bg-blue-500 text-white rounded-xl hover:bg-blue-600 transition-all duration-300"
+              >
+                Try Again
+               [cite_start]</motion.button> [cite: 293]
+            </div>
+          ) : courseDetail ?
+(
+            <div className="space-y-6">
+              <div className="bg-white/5 rounded-xl p-6 border border-white/10">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-2xl font-bold text-white">{courseDetail.title}</h3>
+                  <div className="flex items-center space-x-3">
+                     [cite_start]<span className="text-sm text-blue-200 bg-white/10 px-3 py-1 rounded-full"> [cite: 295]
+                      Version {courseDetail.version}
+                    </span>
+                    <span
+                       className={`w-3 h-3 rounded-full ${courseDetail.is_active ? [cite_start]"bg-green-500" : "bg-gray-500"}`} [cite: 296]
+                    />
+                  </div>
+                </div>
+                <p className="text-blue-200 mb-4">{courseDetail.description}</p>
+                 [cite_start]<div className="grid grid-cols-1 md:grid-cols-3 gap-4"> [cite: 297]
+                  <div className="bg-white/5 rounded-lg p-3 text-center">
+                    <div className="text-2xl font-bold text-white">{courseDetail.modules.length}</div>
+                    <div className="text-blue-200 text-sm">Modules</div>
+                  </div>
+                   [cite_start]<div className="bg-white/5 rounded-lg p-3 text-center"> [cite: 298]
+                    <div className="text-2xl font-bold text-white">
+                      {courseDetail.modules.reduce((total, module) => total + module.tasks.length, 0)}
+                    </div>
+                     [cite_start]<div className="text-blue-200 text-sm">Total Tasks</div> [cite: 299]
+                  </div>
+                  <div className="bg-white/5 rounded-lg p-3 text-center">
+                    <div className="text-2xl font-bold text-white">
+                      {courseDetail.is_active ?
+"Active" : "Inactive"}
+                    </div>
+                    <div className="text-blue-200 text-sm">Status</div>
+                  </div>
+                </div>
+              </div>
+
+               [cite_start]<div className="space-y-4"> [cite: 301]
+                <h4 className="text-xl font-bold text-white">Modules & Tasks</h4>
+                {courseDetail.modules.map((module, moduleIndex) => (
+                  <div key={module.id} className="bg-white/5 rounded-xl p-6 border border-white/10">
+                    <div className="flex items-center justify-between mb-4">
+                       [cite_start]<h5 className="text-lg font-semibold text-white"> [cite: 302]
+                        Module {moduleIndex + 1}: {module.title}
+                      </h5>
+                      <span className="text-sm text-blue-200 bg-white/10 px-2 py-1 rounded-full">
+                         [cite_start]{module.tasks.length} tasks [cite: 303]
+                      </span>
+                    </div>
+
+                    <div className="space-y-3">
+                       [cite_start]{module.tasks.map((task, taskIndex) => ( [cite: 304]
+                        <div key={task.id} className="bg-white/5 rounded-lg p-4 border border-white/10">
+                          <div className="flex items-start justify-between mb-2">
+                            [cite_start]<h6 className="text-white font-medium"> [cite: 305]
+                              Task {taskIndex + 1}: {task.title}
+                            </h6>
+                            <span
+                               [cite_start]className={`px-2 py-1 rounded-full text-xs font-medium ${ [cite: 306]
+                                task.task_type === "mandatory"
+                                  ?
+"bg-red-500/20 text-red-300"
+                                  : task.task_type === "optional"
+                                    ?
+"bg-yellow-500/20 text-yellow-300"
+                                    : "bg-green-500/20 text-green-300"
+                              }`}
+                            >
+                               [cite_start]{task.task_type} [cite: 309]
+                            </span>
+                          </div>
+
+                           [cite_start]{task.content && <p className="text-blue-200 text-sm mb-3">{task.content}</p>} [cite: 310]
+
+                          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+                            {task.reward_points && (
+                               [cite_start]<div className="text-center"> [cite: 311]
+                                <div className="text-green-400 font-medium">{task.reward_points}</div>
+                                <div className="text-blue-300">Reward Points</div>
+                               [cite_start]</div> [cite: 312]
+                            )}
+                            {task.bonus_points && (
+                              <div className="text-center">
+                                 [cite_start]<div className="text-yellow-400 font-medium">{task.bonus_points}</div> [cite: 313]
+                                <div className="text-blue-300">Bonus Points</div>
+                              </div>
+                             [cite_start])} [cite: 314]
+                            {task.penalty_points && (
+                              <div className="text-center">
+                                 [cite_start]<div className="text-red-400 font-medium">{task.penalty_points}</div> [cite: 315]
+                                <div className="text-blue-300">Penalty Points</div>
+                              </div>
+                             [cite_start])} [cite: 316]
+                            {task.timetocomplete && (
+                              <div className="text-center">
+                                <div className="text-blue-400 font-medium">{task.timetocomplete}</div>
+                                 [cite_start]<div className="text-blue-300">Days to Complete</div> [cite: 317]
+                              </div>
+                            )}
+                           [cite_start]</div> [cite: 318]
+
+                          {task.video_links && task.video_links.length > 0 && (
+                            <div className="mt-3">
+                               [cite_start]<div className="text-blue-300 text-sm mb-2">Video Links:</div> [cite: 319]
+                              <div className="space-y-1">
+                                {task.video_links.map((link, linkIndex) => (
+                                   [cite_start]<a [cite: 320]
+                                    key={linkIndex}
+                                    href={link}
+                                     [cite_start]target="_blank" [cite: 321]
+                                    rel="noopener noreferrer"
+                                    className="block text-blue-400 hover:text-blue-300 text-sm underline"
+                                     > [cite_start][cite: 322]
+                                    Video {linkIndex + 1}
+                                   [cite_start]</a> [cite: 323]
+                                ))}
+                              </div>
+                            </div>
+                           [cite_start])} [cite: 324]
+                        </div>
+                      ))}
+                    </div>
+                   [cite_start]</div> [cite: 325]
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </motion.div>
+    </motion.div>
+  )
+}
